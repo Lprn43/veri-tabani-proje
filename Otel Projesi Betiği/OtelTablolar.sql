@@ -103,8 +103,8 @@ rezervasyonId int not null,
 constraint fk_Konaklama_Rezervasyon
 Foreign key(rezervasyonId)
 References Rezervasyon(rezervasyonId),
-gercekGirisTarihi date not null,
-gercekCikisTarihi date not null,
+gercekGirisTarihi date,
+gercekCikisTarihi date,
 islemPersonelId int not null,
 constraint fk_Konaklama_Personel
 foreign key(islemPersonelId)
