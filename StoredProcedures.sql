@@ -16,6 +16,7 @@ BEGIN
 
     WHERE odaTipi.tipId = @odaTipi
       AND oda.Otelid = @otelId
+    AND oda.durum = 'Boş'
 
       AND NOT EXISTS (
           SELECT 1
