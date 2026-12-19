@@ -3,7 +3,7 @@ drop trigger if exists trgRezervasyonCakisma;
 go
 create trigger trgRezervasyonCakisma
 on Rezervasyon
-instead of insert
+instead of insert,update
 as begin
 SET NOCOUNT ON;--kullaniciya satir etkilenme mesajlarinin gitmesini engeller
 --cakisma varmi?
