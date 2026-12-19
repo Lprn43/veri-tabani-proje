@@ -12,7 +12,7 @@ BEGIN
 
     SELECT *
     FROM oda
-    JOIN odaTipi ON oda.Otelid = odaTipi.Otelid
+    JOIN odaTipi ON oda.odaTipiId = odaTipi.tipId
 
     WHERE odaTipi.tipId = @odaTipi
       AND oda.Otelid = @otelId
