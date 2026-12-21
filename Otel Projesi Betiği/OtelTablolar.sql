@@ -28,7 +28,7 @@ kat int not null,
 durum varchar(20) not null,
 Otelid int not null,
 constraint fk_oda_Otel
-foreign key(Otelid) references Otel(Otelid)
+foreign key(Otelid) references Otel(Otelid),
   odaTipiId int not null
   constraint fk_odaTipi
   foreign key(odaTipiId) references odaTipi(tipId)
