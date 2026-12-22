@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("OtelRezervasyonAPI")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+af7ba4871a1a92c9228880c59a0acb01f0aa1210")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+d502fd3719d9c17736102c30337869e8261360d6")]
 [assembly: System.Reflection.AssemblyProductAttribute("OtelRezervasyonAPI")]
 [assembly: System.Reflection.AssemblyTitleAttribute("OtelRezervasyonAPI")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -14,6 +14,7 @@ public class OtelDbContext : DbContext
     public DbSet<KonaklamaHizmeti> konaklamaHizmeti => Set<KonaklamaHizmeti>();
     public DbSet<kullanici> kullanici => Set<kullanici>();
     public DbSet<Misafir> Misafir => Set<Misafir>();
+    public DbSet<oda> oda => Set<oda>();
     public DbSet<odaTipi> odaTipi => Set<odaTipi>();
     public DbSet<Odeme> Odeme => Set<Odeme>();
     public DbSet<Otel> Otel => Set<Otel>();
