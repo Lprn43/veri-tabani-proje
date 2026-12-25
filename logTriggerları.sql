@@ -1,265 +1,298 @@
---cakisma engelleme triggeri
-drop trigger if exists trgRezervasyonCakisma;
-go
-create trigger trgRezervasyonCakisma
-on Rezervasyon
-instead of insert,update
-as begin
-SET NOCOUNT ON;--kullaniciya satir etkilenme mesajlarinin gitmesini engeller
---cakisma varmi?
-if exists(
-select 1
-from Rezervasyon
-join inserted on Rezervasyon.odaId = inserted.odaId
-where Rezervasyon.durum In('Onaylandı','Aktif')
-and inserted.girisTarihi<Rezervasyon.cikisTarihi
-and inserted.cikisTarihi>Rezervasyon.girisTarihi)
-begin
-     throw 50001,'Bu oda seçilen tarihlerde zaten dolu',1;
-     return;
-end
-
-   INSERT INTO Rezervasyon (misafirId, odaId, girisTarihi, cikisTarihi, durum, olusturmaTarihi)
-    SELECT misafirId, odaId, girisTarihi, cikisTarihi, durum, olusturmaTarihi
-    FROM inserted;
-END;
-go
-
---check in yapılınca oda durumunu dolu check out yapılınca oda durumunu temizlikte yapan trigger(1 tane var böylece çakışma olamz)
-DROP TRIGGER IF EXISTS trgOdaDurumGuncelle;
-GO
-
-CREATE TRIGGER trgOdaDurumGuncelle
-ON Konaklama
+CREATE OR ALTER TRIGGER dbo.trgRezervasyonCakisma
+ON dbo.Rezervasyon
 AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
-    --check in durumu
 
-    IF UPDATE(gercekGirisTarihi)
+    IF NOT EXISTS (SELECT 1 FROM inserted WHERE durum <> 'iptal')
+        RETURN;
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN dbo.Rezervasyon r WITH (UPDLOCK, HOLDLOCK)
+            ON r.odaId = i.odaId
+           AND r.rezervasyonId <> i.rezervasyonId
+           AND r.durum <> 'iptal'
+        WHERE i.durum <> 'iptal'
+          AND i.girisTarihi < r.cikisTarihi
+          AND i.cikisTarihi > r.girisTarihi
+    )
     BEGIN
-        UPDATE o
-        SET o.durum = 'Dolu'
-        FROM Oda o
-        JOIN Rezervasyon r ON o.odaId = r.odaId
-        JOIN inserted i ON r.rezervasyonId = i.rezervasyonId
-        WHERE i.gercekGirisTarihi IS NOT NULL
-          AND o.durum <> 'Dolu';
+        THROW 50001, N'Seçilen oda belirtilen tarih aralığında başka bir rezervasyonla çakışmaktadır.', 1;
     END
-    --check out durumu
 
-    IF UPDATE(gercekCikisTarihi)
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i1
+        INNER JOIN inserted i2
+            ON i1.odaId = i2.odaId
+           AND i1.rezervasyonId < i2.rezervasyonId
+        WHERE i1.durum <> 'iptal'
+          AND i2.durum <> 'iptal'
+          AND i1.girisTarihi < i2.cikisTarihi
+          AND i1.cikisTarihi > i2.girisTarihi
+    )
     BEGIN
-        UPDATE o
-        SET o.durum = 'Temizlikte'
-        FROM Oda o
-        JOIN Rezervasyon r ON o.odaId = r.odaId
-        JOIN inserted i ON r.rezervasyonId = i.rezervasyonId
-        JOIN deleted d ON i.konaklamaId = d.konaklamaId   -- eski degerle karsilastir
-        WHERE i.gercekCikisTarihi IS NOT NULL
-          AND (d.gercekCikisTarihi IS NULL OR d.gercekCikisTarihi <> i.gercekCikisTarihi)
-          AND o.durum <> 'Temizlikte';
+        THROW 50001, N'Aynı işlemde aynı oda için çakışan tarihli rezervasyonlar gönderildi.', 1;
     END
 END;
 GO
 
-
-
-
-
---log tutma triggerlari her tablo için ayrı yazilmasi lazım
-DROP TRIGGER IF EXISTS otelLog;
-GO
-create trigger otelLog
-on Otel
-after
-insert , update , delete 
-as
-begin
-INSERT INTO islemLog (tabloAdi, kayitId)
-SELECT 'Otel', COALESCE(inserted.Otelid, deleted.Otelid)
-FROM inserted
-FULL JOIN deleted ON inserted.Otelid = deleted.Otelid;
-end;
-GO
-
-DROP TRIGGER IF EXISTS odaLog;
-GO
-create trigger odaLog
-on oda
-after
-insert , update , delete 
-as
-begin
-INSERT INTO islemLog (tabloAdi, kayitId)
-SELECT 'oda', COALESCE(inserted.odaId, deleted.odaId)
-FROM inserted
-FULL JOIN deleted ON inserted.odaId = deleted.odaId;
-end;
-GO
-
-DROP TRIGGER IF EXISTS trg_odaTipi_Log;
-GO
-CREATE TRIGGER trg_odaTipi_Log
-ON odaTipi
-AFTER INSERT, UPDATE, DELETE
+CREATE OR ALTER TRIGGER dbo.trgRezervasyonKapasite
+ON dbo.Rezervasyon
+AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'odaTipi', COALESCE(inserted.tipId, deleted.tipId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.tipId = deleted.tipId;
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN dbo.oda o ON o.odaId = i.odaId
+        INNER JOIN dbo.odaTipi ot ON ot.tipId = o.odaTipiId
+        WHERE i.durum <> 'iptal'
+          AND i.kisiSayisi > ot.kapasite
+    )
+    BEGIN
+        THROW 50002, N'Rezervasyon kişi sayısı seçilen oda tipinin kapasitesini aşamaz.', 1;
+    END
 END;
 GO
 
-DROP TRIGGER IF EXISTS trg_sezonFiyati_Log;
-GO
-CREATE TRIGGER trg_sezonFiyati_Log
-ON sezonFiyati
-AFTER INSERT, UPDATE, DELETE
+CREATE OR ALTER TRIGGER dbo.trgSezonFiyatiCakisma
+ON dbo.sezonFiyati
+AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'sezonFiyati', COALESCE(inserted.fiyatId, deleted.fiyatId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.fiyatId = deleted.fiyatId;
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN dbo.sezonFiyati sf WITH (UPDLOCK, HOLDLOCK)
+            ON sf.tipId = i.tipId
+           AND sf.fiyatId <> i.fiyatId
+        WHERE i.baslangicTarih <= sf.bitisTarih
+          AND i.bitisTarih >= sf.baslangicTarih
+    )
+    BEGIN
+        THROW 50003, N'Aynı oda tipi için tarih aralığı kesişen başka bir sezon fiyatı zaten tanımlı.', 1;
+    END
 END;
 GO
 
-DROP TRIGGER IF EXISTS trg_Misafir_Log;
-GO
-CREATE TRIGGER trg_Misafir_Log
-ON Misafir
-AFTER INSERT, UPDATE, DELETE
+CREATE OR ALTER TRIGGER dbo.trgOdaDurumGuncelle
+ON dbo.Konaklama
+AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'Misafir', COALESCE(inserted.misafirId, deleted.misafirId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.misafirId = deleted.misafirId;
+
+    UPDATE o
+    SET o.durum = 'dolu'
+    FROM dbo.oda o
+    INNER JOIN dbo.Rezervasyon r ON r.odaId = o.odaId
+    INNER JOIN inserted i ON i.rezervasyonId = r.rezervasyonId
+    WHERE i.gercekCikisTarihi IS NULL;
+
+    UPDATE o
+    SET o.durum = 'temizlikte'
+    FROM dbo.oda o
+    INNER JOIN dbo.Rezervasyon r ON r.odaId = o.odaId
+    INNER JOIN inserted i ON i.rezervasyonId = r.rezervasyonId
+    WHERE i.gercekCikisTarihi IS NOT NULL;
 END;
 GO
 
-DROP TRIGGER IF EXISTS trg_Personel_Log;
-GO
-CREATE TRIGGER trg_Personel_Log
-ON Personel
-AFTER INSERT, UPDATE, DELETE
+CREATE OR ALTER TRIGGER dbo.trgTemizlikOdaDurum
+ON dbo.temizlikKaydi
+AFTER INSERT
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'Personel', COALESCE(inserted.personelId, deleted.personelId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.personelId = deleted.personelId;
+
+    UPDATE o
+    SET o.durum = 'bos'
+    FROM dbo.oda o
+    INNER JOIN inserted i ON i.odaId = o.odaId
+    WHERE i.durum = 'temizlendi'
+      AND o.durum IN ('temizlikte', 'bakimda');
+
+    UPDATE o
+    SET o.durum = 'bakimda'
+    FROM dbo.oda o
+    INNER JOIN inserted i ON i.odaId = o.odaId
+    WHERE i.durum = 'bakimda'
+      AND o.durum <> 'dolu';
 END;
 GO
 
-DROP TRIGGER IF EXISTS trg_kullanici_Log;
-GO
-CREATE TRIGGER trg_kullanici_Log
-ON kullanici
-AFTER INSERT, UPDATE, DELETE
+CREATE OR ALTER TRIGGER dbo.trgKonaklamaOtelTutarlilik
+ON dbo.Konaklama
+AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'kullanici', COALESCE(inserted.kulId, deleted.kulId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.kulId = deleted.kulId;
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN dbo.Rezervasyon r ON r.rezervasyonId = i.rezervasyonId
+        INNER JOIN dbo.oda o ON o.odaId = r.odaId
+        INNER JOIN dbo.Personel p ON p.personelId = i.islemPersonelId
+        WHERE o.Otelid <> p.Otelid
+    )
+    BEGIN
+        THROW 50004, N'Konaklama işlemini yapan personel odanın bulunduğu otele ait değil.', 1;
+    END
 END;
 GO
 
-DROP TRIGGER IF EXISTS trg_Rezervasyon_Log;
-GO
-CREATE TRIGGER trg_Rezervasyon_Log
-ON Rezervasyon
-AFTER INSERT, UPDATE, DELETE
+CREATE OR ALTER TRIGGER dbo.trgTemizlikOtelTutarlilik
+ON dbo.temizlikKaydi
+AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'Rezervasyon', COALESCE(inserted.rezervasyonId, deleted.rezervasyonId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.rezervasyonId = deleted.rezervasyonId;
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN dbo.oda o ON o.odaId = i.odaId
+        INNER JOIN dbo.Personel p ON p.personelId = i.PersonelId
+        WHERE o.Otelid <> p.Otelid
+    )
+    BEGIN
+        THROW 50004, N'Temizlik kaydındaki personel odanın bulunduğu otele ait değil.', 1;
+    END
 END;
 GO
 
-DROP TRIGGER IF EXISTS trg_Konaklama_Log;
-GO
-CREATE TRIGGER trg_Konaklama_Log
-ON Konaklama
-AFTER INSERT, UPDATE, DELETE
+CREATE OR ALTER TRIGGER dbo.trgKonaklamaHizmetiOtelTutarlilik
+ON dbo.KonaklamaHizmeti
+AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'Konaklama', COALESCE(inserted.konaklamaId, deleted.konaklamaId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.konaklamaId = deleted.konaklamaId;
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN dbo.Konaklama k ON k.konaklamaId = i.konaklamaId
+        INNER JOIN dbo.Rezervasyon r ON r.rezervasyonId = k.rezervasyonId
+        INNER JOIN dbo.oda o ON o.odaId = r.odaId
+        INNER JOIN dbo.ekHizmet eh ON eh.hizmetId = i.ekHizmetId
+        WHERE o.Otelid <> eh.Otelid
+    )
+    BEGIN
+        THROW 50004, N'Eklenen hizmet odanın bulunduğu otele ait değil.', 1;
+    END
 END;
 GO
 
-DROP TRIGGER IF EXISTS trg_ekHizmet_Log;
-GO
-CREATE TRIGGER trg_ekHizmet_Log
-ON ekHizmet
+CREATE OR ALTER TRIGGER dbo.trgLogRezervasyon
+ON dbo.Rezervasyon
 AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'ekHizmet', COALESCE(inserted.hizmetId, deleted.hizmetId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.hizmetId = deleted.hizmetId;
+    DECLARE @kulId INT = TRY_CAST(SESSION_CONTEXT(N'kullanici_id') AS INT);
+
+    IF EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        INSERT INTO dbo.islemLog (tabloAdi, kayitId, islemTuru, kullaniciId, eskiVeri, yeniVeri)
+        SELECT 'Rezervasyon', i.rezervasyonId, 'INSERT', @kulId, NULL,
+               (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+        FROM inserted i;
+    END
+    ELSE IF EXISTS (SELECT 1 FROM deleted) AND NOT EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        INSERT INTO dbo.islemLog (tabloAdi, kayitId, islemTuru, kullaniciId, eskiVeri, yeniVeri)
+        SELECT 'Rezervasyon', d.rezervasyonId, 'DELETE', @kulId,
+               (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), NULL
+        FROM deleted d;
+    END
+    ELSE IF EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        INSERT INTO dbo.islemLog (tabloAdi, kayitId, islemTuru, kullaniciId, eskiVeri, yeniVeri)
+        SELECT 'Rezervasyon', i.rezervasyonId, 'UPDATE', @kulId,
+               (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+               (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+        FROM inserted i
+        INNER JOIN deleted d ON d.rezervasyonId = i.rezervasyonId
+        WHERE (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) <> (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+    END
 END;
 GO
 
-DROP TRIGGER IF EXISTS trg_KonaklamaHizmeti_Log;
-GO
-CREATE TRIGGER trg_KonaklamaHizmeti_Log
-ON KonaklamaHizmeti
+CREATE OR ALTER TRIGGER dbo.trgLogOdeme
+ON dbo.Odeme
 AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'KonaklamaHizmeti', COALESCE(inserted.konaklamaHizmetId, deleted.konaklamaHizmetId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.konaklamaHizmetId = deleted.konaklamaHizmetId;
+    DECLARE @kulId INT = TRY_CAST(SESSION_CONTEXT(N'kullanici_id') AS INT);
+
+    IF EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        INSERT INTO dbo.islemLog (tabloAdi, kayitId, islemTuru, kullaniciId, eskiVeri, yeniVeri)
+        SELECT 'Odeme', i.odemeId, 'INSERT', @kulId, NULL,
+               (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+        FROM inserted i;
+    END
+    ELSE IF EXISTS (SELECT 1 FROM deleted) AND NOT EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        INSERT INTO dbo.islemLog (tabloAdi, kayitId, islemTuru, kullaniciId, eskiVeri, yeniVeri)
+        SELECT 'Odeme', d.odemeId, 'DELETE', @kulId,
+               (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), NULL
+        FROM deleted d;
+    END
+    ELSE IF EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        INSERT INTO dbo.islemLog (tabloAdi, kayitId, islemTuru, kullaniciId, eskiVeri, yeniVeri)
+        SELECT 'Odeme', i.odemeId, 'UPDATE', @kulId,
+               (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+               (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+        FROM inserted i
+        INNER JOIN deleted d ON d.odemeId = i.odemeId
+        WHERE (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) <> (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+    END
 END;
 GO
 
-DROP TRIGGER IF EXISTS trg_Odeme_Log;
-GO
-CREATE TRIGGER trg_Odeme_Log
-ON Odeme
+CREATE OR ALTER TRIGGER dbo.trgLogKonaklama
+ON dbo.Konaklama
 AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'Odeme', COALESCE(inserted.odemeId, deleted.odemeId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.odemeId = deleted.odemeId;
-END;
-GO
+    DECLARE @kulId INT = TRY_CAST(SESSION_CONTEXT(N'kullanici_id') AS INT);
 
-DROP TRIGGER IF EXISTS trg_temizlikKaydi_Log;
-GO
-CREATE TRIGGER trg_temizlikKaydi_Log
-ON temizlikKaydi
-AFTER INSERT, UPDATE, DELETE
-AS
-BEGIN
-    SET NOCOUNT ON;
-    INSERT INTO islemLog (tabloAdi, kayitId)
-    SELECT 'temizlikKaydi', COALESCE(inserted.temizlikKaydiId, deleted.temizlikKaydiId)
-    FROM inserted
-    FULL JOIN deleted ON inserted.temizlikKaydiId = deleted.temizlikKaydiId;
+    IF EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        INSERT INTO dbo.islemLog (tabloAdi, kayitId, islemTuru, kullaniciId, eskiVeri, yeniVeri)
+        SELECT 'Konaklama', i.konaklamaId, 'INSERT', @kulId, NULL,
+               (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+        FROM inserted i;
+    END
+    ELSE IF EXISTS (SELECT 1 FROM deleted) AND NOT EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        INSERT INTO dbo.islemLog (tabloAdi, kayitId, islemTuru, kullaniciId, eskiVeri, yeniVeri)
+        SELECT 'Konaklama', d.konaklamaId, 'DELETE', @kulId,
+               (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), NULL
+        FROM deleted d;
+    END
+    ELSE IF EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        INSERT INTO dbo.islemLog (tabloAdi, kayitId, islemTuru, kullaniciId, eskiVeri, yeniVeri)
+        SELECT 'Konaklama', i.konaklamaId, 'UPDATE', @kulId,
+               (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+               (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+        FROM inserted i
+        INNER JOIN deleted d ON d.konaklamaId = i.konaklamaId
+        WHERE (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) <> (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+    END
 END;
 GO

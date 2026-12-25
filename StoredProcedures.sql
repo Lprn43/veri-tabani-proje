@@ -1,173 +1,158 @@
---verilen tarih aralığı ve oda tipi için boş odaları listeleyen prosedür
-
-go
-
-CREATE PROCEDURE bosOdaListeleme
-    @odaTipi int,
-    @otelId int,
-    @baslangicTarihi date,
-    @bitisTarihi date
+CREATE OR ALTER PROCEDURE dbo.bosOdaListeleme
+    @girisTarihi  DATE,
+    @cikisTarihi  DATE,
+    @odaTipi      NVARCHAR(50) = NULL,
+    @otelId       INT = NULL,
+    @kisiSayisi   INT = 1
 AS
 BEGIN
+    SET NOCOUNT ON;
 
-    SELECT *
-    FROM oda
-    JOIN odaTipi ON oda.odaTipiId = odaTipi.tipId
+    IF @girisTarihi IS NULL OR @cikisTarihi IS NULL OR @cikisTarihi <= @girisTarihi
+        THROW 50010, N'Çıkış tarihi giriş tarihinden büyük olmalıdır.', 1;
 
-    WHERE odaTipi.tipId = @odaTipi
-      AND oda.Otelid = @otelId
-    AND oda.durum = 'Boş'
+    IF @kisiSayisi IS NULL OR @kisiSayisi <= 0
+        THROW 50011, N'Kişi sayısı en az 1 olmalıdır.', 1;
 
+    SELECT
+        ot_otel.Otelid,
+        ot_otel.ad AS OtelAdi,
+        ot_otel.sehir AS Sehir,
+        o.odaId,
+        o.odaNo,
+        o.kat,
+        o.durum AS MevcutDurum,
+        ot.tipId,
+        ot.tipAdi,
+        ot.kapasite,
+        ot.temelFiyat,
+        DATEDIFF(DAY, @girisTarihi, @cikisTarihi) AS GeceSayisi,
+        dbo.fn_oda_tutari(ot.tipId, @girisTarihi, @cikisTarihi) AS TahminiOdaTutari
+    FROM dbo.oda o
+    INNER JOIN dbo.Otel ot_otel ON ot_otel.Otelid = o.Otelid
+    INNER JOIN dbo.odaTipi ot ON ot.tipId = o.odaTipiId
+    WHERE o.durum <> 'bakimda'
+      AND ot.kapasite >= @kisiSayisi
+      AND (@otelId IS NULL OR o.Otelid = @otelId)
+      AND (@odaTipi IS NULL OR ot.tipAdi = @odaTipi)
       AND NOT EXISTS (
           SELECT 1
-          FROM Rezervasyon
-          WHERE Rezervasyon.odaId = oda.odaId
-            AND @baslangicTarihi < Rezervasyon.cikisTarihi
-            AND @bitisTarihi > Rezervasyon.girisTarihi
-      );
-
+          FROM dbo.Rezervasyon r
+          WHERE r.odaId = o.odaId
+            AND r.durum <> 'iptal'
+            AND r.girisTarihi < @cikisTarihi
+            AND r.cikisTarihi > @girisTarihi
+      )
+    ORDER BY ot_otel.Otelid, o.odaNo;
 END;
-
-
--- Bir konaklamanın toplam tutarını (sezon fiyatları + ek hizmetler) hesaplayan prosedür
 GO
-CREATE PROCEDURE KonaklamaTutarHesapla
-    @konaklamaId INT
+
+CREATE OR ALTER PROCEDURE dbo.KonaklamaTutarHesapla
+    @konaklamaId  INT,
+    @toplamTutar  DECIMAL(10, 2) OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @rezervasyonId INT;
-    DECLARE @odaId INT;
     DECLARE @tipId INT;
-    DECLARE @girisTarihi DATE;
-    DECLARE @cikisTarihi DATE;
-    DECLARE @geceSayisi INT;
-    DECLARE @toplamTutar DECIMAL(18,2);
-    DECLARE @sezonFiyat DECIMAL(18,2);
-    DECLARE @hizmetToplam DECIMAL(18,2);
-    DECLARE @sayac DATE;
+    DECLARE @giris DATE;
+    DECLARE @cikis DATE;
+    DECLARE @odaTutari DECIMAL(10, 2) = 0;
+    DECLARE @ekHizmetTutari DECIMAL(10, 2) = 0;
+    DECLARE @odenenTutar DECIMAL(10, 2) = 0;
 
-    -- konaklama bilgilerini gecici tabloya al
     SELECT
-        Konaklama.rezervasyonId,
-        Rezervasyon.odaId,
-        OdaTipi.tipId,
-        ISNULL(Konaklama.GercekGirisTarihi, Rezervasyon.GirisTarihi) AS GirisTarihi,
-        ISNULL(Konaklama.GercekCikisTarihi, Rezervasyon.CikisTarihi) AS CikisTarihi
-    INTO #Bilgi
-    FROM Konaklama
-    INNER JOIN Rezervasyon ON Konaklama.RezervasyonId = Rezervasyon.RezervasyonId
-    INNER JOIN Oda ON Rezervasyon.OdaId = Oda.OdaId
-    INNER JOIN OdaTipi ON Oda.Otelid = OdaTipi.Otelid
-    WHERE Konaklama.KonaklamaId = @konaklamaId;
+        @tipId = o.odaTipiId,
+        @giris = r.girisTarihi,
+        @cikis = r.cikisTarihi
+    FROM dbo.Konaklama k
+    INNER JOIN dbo.Rezervasyon r ON r.rezervasyonId = k.rezervasyonId
+    INNER JOIN dbo.oda o ON o.odaId = r.odaId
+    WHERE k.konaklamaId = @konaklamaId;
 
-    -- Konaklama yoksa cık
-    IF NOT EXISTS (SELECT 1 FROM #Bilgi)
-    BEGIN
-        PRINT 'Konaklama bulunamadi';
-        RETURN;
-    END
+    IF @tipId IS NULL
+        THROW 50012, N'Belirtilen konaklama kaydı bulunamadı.', 1;
 
-    -- geçici tablodan degiskenlere ata
-    SELECT
-        @rezervasyonId = RezervasyonId,
-        @odaId = OdaId,
-        @tipId = TipId,
-        @girisTarihi = GirisTarihi,
-        @cikisTarihi = CikisTarihi
-    FROM #Bilgi;
+    SET @odaTutari = dbo.fn_oda_tutari(@tipId, @giris, @cikis);
 
-    SET @geceSayisi = DATEDIFF(DAY, @girisTarihi, @cikisTarihi);
-    SET @toplamTutar = 0;
-    SET @sayac = @girisTarihi;
+    SELECT @ekHizmetTutari = ISNULL(SUM(kh.adet * eh.hizmetFiyati), 0)
+    FROM dbo.KonaklamaHizmeti kh
+    INNER JOIN dbo.ekHizmet eh ON eh.hizmetId = kh.ekHizmetId
+    WHERE kh.konaklamaId = @konaklamaId;
 
-    -- her gece icin sezon fiyatini bul ve topla
-    WHILE @sayac < @cikisTarihi
-    BEGIN
-        SELECT @sezonFiyat = ISNULL(sf.GecelikFiyat, ot.TemelFiyat)
-        FROM SezonFiyati sf
-        RIGHT JOIN OdaTipi ot ON ot.TipId = @tipId
-        WHERE sf.TipId = @tipId
-          AND @sayac >= sf.BaslangicTarih
-          AND @sayac < sf.BitisTarih;
+    SELECT @odenenTutar = ISNULL(SUM(od.tutar), 0)
+    FROM dbo.Odeme od
+    WHERE od.konaklamaId = @konaklamaId;
 
-        SET @toplamTutar = @toplamTutar + @sezonFiyat;
-        SET @sayac = DATEADD(DAY, 1, @sayac);
-    END
+    SET @toplamTutar = @odaTutari + @ekHizmetTutari;
 
-    -- ek hizmetleri topla
-    SELECT @hizmetToplam = ISNULL(SUM(kh.Adet * eh.HizmetFiyati), 0)
-    FROM KonaklamaHizmeti kh
-    INNER JOIN EkHizmet eh ON kh.EkHizmetId = eh.HizmetId
-    WHERE kh.KonaklamaId = @konaklamaId;
-
-    SET @toplamTutar = @toplamTutar + @hizmetToplam;
-
-    -- sonucu göster
     SELECT
         @konaklamaId AS KonaklamaId,
-        @geceSayisi AS GeceSayisi,
-        @toplamTutar - @hizmetToplam AS KonaklamaTutari,
-        @hizmetToplam AS EkHizmetTutari,
-        @toplamTutar AS GenelToplam;
-
-    DROP TABLE #Bilgi;
+        @odaTutari AS OdaTutari,
+        @ekHizmetTutari AS EkHizmetTutari,
+        @toplamTutar AS ToplamTutar,
+        @odenenTutar AS OdenenTutar,
+        CASE WHEN @toplamTutar - @odenenTutar > 0 THEN @toplamTutar - @odenenTutar ELSE 0 END AS KalanTutar;
 END;
-
-
-
 GO
-CREATE PROCEDURE dolulukOraniVeGelirRaporu
-    @dolulukOran decimal(5,2) OUTPUT,
-    @doluOda int OUTPUT,
-    @toplamOda int OUTPUT,
-    @otelId int,
-    @baslangicTarih date,
-    @bitisTarih date,
-    @toplamGelir decimal(18,2) OUTPUT
+
+CREATE OR ALTER PROCEDURE dbo.dolulukOraniVeGelirRaporu
+    @baslangicTarih  DATE,
+    @bitisTarih      DATE,
+    @otelId          INT = NULL,
+    @dolulukOrani    DECIMAL(5, 2) OUTPUT,
+    @toplamGelir     DECIMAL(10, 2) OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- Doluluk oranı (anlık durum)
-    SELECT @doluOda = COUNT(*)
-    FROM oda 
-    WHERE oda.Otelid = @otelId AND oda.durum = 'Dolu';
+    IF @baslangicTarih IS NULL OR @bitisTarih IS NULL OR @bitisTarih < @baslangicTarih
+        THROW 50010, N'Geçersiz rapor tarih aralığı.', 1;
 
-    SELECT @toplamOda = COUNT(*)
-    FROM oda 
-    WHERE oda.Otelid = @otelId;
+    DECLARE @gunSayisi INT = DATEDIFF(DAY, @baslangicTarih, @bitisTarih) + 1;
+    DECLARE @toplamOdaSayisi INT = 0;
+    DECLARE @doluOdaGece INT = 0;
+    DECLARE @bitisHaric DATE = DATEADD(DAY, 1, @bitisTarih);
 
-    SET @dolulukOran = CASE 
-                           WHEN @toplamOda = 0 THEN 0 
-                           ELSE CAST(@doluOda AS DECIMAL(5,2)) / @toplamOda * 100 
-                       END;
+    SELECT @toplamOdaSayisi = COUNT(*)
+    FROM dbo.oda o
+    WHERE (@otelId IS NULL OR o.Otelid = @otelId)
+      AND o.durum <> 'bakimda';
 
-    -- Gelir: Ödemeler + Ek Hizmetler (girilen tarih aralığında)
-    SELECT @toplamGelir = ISNULL(odemeToplam, 0) + ISNULL(hizmetToplam, 0)
-    FROM (
-        SELECT ISNULL(SUM(Odeme.tutar), 0) AS odemeToplam
-        FROM Odeme
-        INNER JOIN Konaklama ON Odeme.konaklamaId = Konaklama.konaklamaId
-        INNER JOIN Rezervasyon ON Konaklama.rezervasyonId = Rezervasyon.rezervasyonId
-        INNER JOIN oda ON Rezervasyon.odaId = oda.odaId
-        WHERE oda.Otelid = @otelId
-          AND Odeme.tarih >= @baslangicTarih 
-          AND Odeme.tarih <= @bitisTarih
-    ) OdemeAltSorgu
-    CROSS JOIN (
-        SELECT ISNULL(SUM(KonaklamaHizmeti.adet * ekHizmet.hizmetFiyati), 0) AS hizmetToplam
-        FROM KonaklamaHizmeti
-        INNER JOIN Konaklama ON KonaklamaHizmeti.konaklamaId = Konaklama.konaklamaId
-        INNER JOIN Rezervasyon ON Konaklama.rezervasyonId = Rezervasyon.rezervasyonId
-        INNER JOIN oda ON Rezervasyon.odaId = oda.odaId
-        INNER JOIN ekHizmet ON KonaklamaHizmeti.ekHizmetId = ekHizmet.hizmetId
-        WHERE oda.Otelid = @otelId
-          AND KonaklamaHizmeti.tarih >= @baslangicTarih 
-          AND KonaklamaHizmeti.tarih <= @bitisTarih
-    ) HizmetAltSorgu;
+    SELECT @doluOdaGece = ISNULL(SUM(
+        DATEDIFF(
+            DAY,
+            CASE WHEN r.girisTarihi > @baslangicTarih THEN r.girisTarihi ELSE @baslangicTarih END,
+            CASE WHEN r.cikisTarihi < @bitisHaric THEN r.cikisTarihi ELSE @bitisHaric END
+        )
+    ), 0)
+    FROM dbo.Rezervasyon r
+    INNER JOIN dbo.oda o ON o.odaId = r.odaId
+    WHERE r.durum IN ('onayli', 'tamamlandi')
+      AND (@otelId IS NULL OR o.Otelid = @otelId)
+      AND r.girisTarihi < @bitisHaric
+      AND r.cikisTarihi > @baslangicTarih;
+
+    IF @toplamOdaSayisi > 0 AND @gunSayisi > 0
+        SET @dolulukOrani = CAST((@doluOdaGece * 100.0) / (@toplamOdaSayisi * @gunSayisi) AS DECIMAL(5, 2));
+    ELSE
+        SET @dolulukOrani = 0;
+
+    SELECT @toplamGelir = ISNULL(SUM(od.tutar), 0)
+    FROM dbo.Odeme od
+    INNER JOIN dbo.Konaklama k ON k.konaklamaId = od.konaklamaId
+    INNER JOIN dbo.Rezervasyon r ON r.rezervasyonId = k.rezervasyonId
+    INNER JOIN dbo.oda o ON o.odaId = r.odaId
+    WHERE (@otelId IS NULL OR o.Otelid = @otelId)
+      AND CAST(od.tarih AS DATE) BETWEEN @baslangicTarih AND @bitisTarih;
+
+    SELECT
+        @baslangicTarih AS BaslangicTarihi,
+        @bitisTarih AS BitisTarihi,
+        @otelId AS OtelId,
+        @toplamOdaSayisi AS AktifOdaSayisi,
+        @doluOdaGece AS DoluOdaGece,
+        @dolulukOrani AS DolulukOraniYuzde,
+        @toplamGelir AS ToplamGelir;
 END;
 GO
-
-

@@ -1,0 +1,46 @@
+USE veritabaniproje;
+GO
+
+SET NOCOUNT ON;
+
+BEGIN TRY
+BEGIN TRANSACTION;
+
+DELETE FROM islemLog;
+DELETE FROM temizlikKaydi;
+DELETE FROM Odeme;
+DELETE FROM KonaklamaHizmeti;
+DELETE FROM ekHizmet;
+DELETE FROM Konaklama;
+DELETE FROM Rezervasyon;
+DELETE FROM kullanici;
+DELETE FROM Personel;
+DELETE FROM Misafir;
+DELETE FROM sezonFiyati;
+DELETE FROM oda;
+DELETE FROM odaTipi;
+DELETE FROM Otel;
+
+DBCC CHECKIDENT ('islemLog', RESEED, 0);
+DBCC CHECKIDENT ('temizlikKaydi', RESEED, 0);
+DBCC CHECKIDENT ('Odeme', RESEED, 0);
+DBCC CHECKIDENT ('KonaklamaHizmeti', RESEED, 0);
+DBCC CHECKIDENT ('ekHizmet', RESEED, 0);
+DBCC CHECKIDENT ('Konaklama', RESEED, 0);
+DBCC CHECKIDENT ('Rezervasyon', RESEED, 0);
+DBCC CHECKIDENT ('kullanici', RESEED, 0);
+DBCC CHECKIDENT ('Personel', RESEED, 0);
+DBCC CHECKIDENT ('Misafir', RESEED, 0);
+DBCC CHECKIDENT ('sezonFiyati', RESEED, 0);
+DBCC CHECKIDENT ('oda', RESEED, 0);
+DBCC CHECKIDENT ('odaTipi', RESEED, 0);
+DBCC CHECKIDENT ('Otel', RESEED, 0);
+
+COMMIT TRANSACTION;
+PRINT 'Tum tablolar basariyla sifirlandi.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO

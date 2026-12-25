@@ -1,10 +1,6 @@
 USE veritabaniproje;
 GO
 
-/* ============================================================
-   BÜYÜK VERİ SETİ v4 - Düzeltilmiş (Tüm SQL Server Sürümleri)
-   ============================================================ */
-
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 
@@ -27,9 +23,6 @@ DECLARE @ch0 INT = ISNULL((SELECT MAX(konaklamaHizmetId) FROM KonaklamaHizmeti),
 DECLARE @od0 INT = ISNULL((SELECT MAX(odemeId) FROM Odeme), 0);
 DECLARE @tk0 INT = ISNULL((SELECT MAX(temizlikKaydiId) FROM temizlikKaydi), 0);
 
---------------------------------------------------------------------
--- 1. YENI OTELLER (7 adet)
---------------------------------------------------------------------
 PRINT '=== 1/10: Oteller ===';
 INSERT INTO Otel (sehir, ad, yildizMiktari) VALUES
 ('Izmir', 'Aegean Palace', 5),
@@ -40,9 +33,6 @@ INSERT INTO Otel (sehir, ad, yildizMiktari) VALUES
 ('Alanya', 'Sunrise Club', 3),
 ('Trabzon', 'Black Sea View', 4);
 
---------------------------------------------------------------------
--- 2. ODA TIPLERI - JOIN ile
---------------------------------------------------------------------
 PRINT '=== 2/10: Oda tipleri ===';
 
 INSERT INTO odaTipi (tipAdi, kapasite, aciklama, temelFiyat, Otelid)
@@ -82,9 +72,6 @@ WHERE o.Otelid > @o0;
 SELECT @cnt = ISNULL(MAX(tipId), 0) - @t0 FROM odaTipi;
 PRINT 'Oda tipleri: ' + CAST(@cnt AS NVARCHAR(20));
 
---------------------------------------------------------------------
--- 3. ODALAR (Her tip 10 oda) - While dongusu
---------------------------------------------------------------------
 PRINT '=== 3/10: Odalar ===';
 
 DECLARE @tipId INT = @t0 + 1;
@@ -99,8 +86,8 @@ BEGIN
 
     WHILE @i <= 10
     BEGIN
-        INSERT INTO oda (odaNo, kat, durum, Otelid)
-        VALUES (@baseNo + @i, (@i - 1) / 5 + 1, 'Bos', @otelId);
+        INSERT INTO oda (odaNo, kat, durum, Otelid, odaTipiId)
+        VALUES (@baseNo + @i, (@i - 1) / 5 + 1, 'bos', @otelId, @tipId);
         SET @i += 1;
     END
     SET @tipId += 1;
@@ -109,9 +96,6 @@ END
 SELECT @cnt = ISNULL(MAX(odaId), 0) - @d0 FROM oda;
 PRINT 'Odalar: ' + CAST(@cnt AS NVARCHAR(20));
 
---------------------------------------------------------------------
--- 4. SEZON FIYATLARI
---------------------------------------------------------------------
 PRINT '=== 4/10: Sezon fiyatlari ===';
 
 INSERT INTO sezonFiyati (tipId, baslangicTarih, bitisTarih, gecelikFiyat)
@@ -124,9 +108,6 @@ SELECT tipId, '2025-10-01', '2025-12-31', CAST(temelFiyat * 1.00 AS FLOAT) FROM 
 SELECT @cnt = ISNULL(MAX(fiyatId), 0) - @s0 FROM sezonFiyati;
 PRINT 'Sezon fiyatlari: ' + CAST(@cnt AS NVARCHAR(20));
 
---------------------------------------------------------------------
--- 5. MISAFIRLER (10.000)
---------------------------------------------------------------------
 PRINT '=== 5/10: Misafirler (10.000) ===';
 
 CREATE TABLE #Adlar (ad NVARCHAR(20));
@@ -175,9 +156,6 @@ DROP TABLE #Adlar, #Soyadlar, #Domains;
 SELECT @cnt = ISNULL(MAX(misafirId), 0) - @m0 FROM Misafir;
 PRINT 'Misafirler: ' + CAST(@cnt AS NVARCHAR(20));
 
---------------------------------------------------------------------
--- 6. PERSONEL (Her yeni otel 6 personel) - Temp tablo ile sayilar
---------------------------------------------------------------------
 PRINT '=== 6/10: Personel ===';
 
 CREATE TABLE #Sayilar6 (n INT);
@@ -204,9 +182,6 @@ DROP TABLE #Sayilar6;
 SELECT @cnt = ISNULL(MAX(personelId), 0) - @p0 FROM Personel;
 PRINT 'Personel: ' + CAST(@cnt AS NVARCHAR(20));
 
---------------------------------------------------------------------
--- 7. KULLANICILAR
---------------------------------------------------------------------
 PRINT '=== 7/10: Kullanicilar ===';
 
 INSERT INTO kullanici (kullaniciAd, sifre, rol, misafirId)
@@ -220,9 +195,6 @@ FROM Personel WHERE personelId > @p0;
 SELECT @cnt = ISNULL(MAX(kulId), 0) - @k0 FROM kullanici;
 PRINT 'Kullanicilar: ' + CAST(@cnt AS NVARCHAR(20));
 
---------------------------------------------------------------------
--- 8. EK HIZMETLER
---------------------------------------------------------------------
 PRINT '=== 8/10: Ek hizmetler ===';
 
 CREATE TABLE #Hizmetler (ad NVARCHAR(30), fiyat FLOAT);
@@ -241,9 +213,6 @@ DROP TABLE #Hizmetler;
 SELECT @cnt = ISNULL(MAX(hizmetId), 0) - @e0 FROM ekHizmet;
 PRINT 'Ek hizmetler: ' + CAST(@cnt AS NVARCHAR(20));
 
---------------------------------------------------------------------
--- 9. REZERVASYONLAR (~50.000)
---------------------------------------------------------------------
 PRINT '=== 9/10: Rezervasyonlar (50.000) ===';
 DISABLE TRIGGER trgRezervasyonCakisma ON Rezervasyon;
 CREATE TABLE #OdaIds (odaId INT PRIMARY KEY);
@@ -279,15 +248,10 @@ ENABLE TRIGGER trgRezervasyonCakisma ON Rezervasyon;
 SELECT @cnt = ISNULL(MAX(rezervasyonId), 0) - @r0 FROM Rezervasyon;
 PRINT 'Rezervasyonlar: ' + CAST(@cnt AS NVARCHAR(20));
 
---------------------------------------------------------------------
--- 10. KONAKLAMA, HIZMET, ODEME, TEMIZLIK
---------------------------------------------------------------------
 PRINT '=== 10/10: Konaklama/Hizmet/Odeme/Temizlik ===';
 
 DECLARE @yeniPersonelSayisi INT = (SELECT COUNT(*) FROM Personel WHERE personelId > @p0);
 
--- Konaklamalar
--- Konaklamalar
 CREATE TABLE #YeniPersonel (rn INT PRIMARY KEY, personelId INT);
 INSERT INTO #YeniPersonel (rn, personelId)
 SELECT ROW_NUMBER() OVER (ORDER BY personelId) - 1, personelId
@@ -309,11 +273,9 @@ WHERE r.rezervasyonId > @r0 AND r.durum IN ('Onaylandi','Aktif','Tamamlandi');
 
 DROP TABLE #YeniPersonel;
 
-
 SELECT @cnt = ISNULL(MAX(konaklamaId), 0) - @c0 FROM Konaklama;
 PRINT 'Konaklama: ' + CAST(@cnt AS NVARCHAR(20));
 
--- Konaklama Hizmetleri
 INSERT INTO KonaklamaHizmeti (konaklamaId, ekHizmetId, adet, tarih)
 SELECT
     k.konaklamaId,
@@ -331,7 +293,6 @@ WHERE k.konaklamaId > @c0
 SELECT @cnt = ISNULL(MAX(konaklamaHizmetId), 0) - @ch0 FROM KonaklamaHizmeti;
 PRINT 'KonaklamaHizmeti: ' + CAST(@cnt AS NVARCHAR(20));
 
--- Odemeler
 INSERT INTO Odeme (konaklamaId, tutar, odemeTuru, tarih)
 SELECT k.konaklamaId, CAST(ROUND(300 + RAND(CHECKSUM(NEWID(), k.konaklamaId)) * 3000, 2) AS FLOAT),
        CASE ABS(CHECKSUM(NEWID(), k.konaklamaId)) % 3 WHEN 0 THEN 'Nakit' WHEN 1 THEN 'Kart' ELSE 'Havale' END,
@@ -347,7 +308,6 @@ FROM Konaklama k WHERE k.konaklamaId > @c0 AND (ABS(CHECKSUM(NEWID(), k.konaklam
 SELECT @cnt = ISNULL(MAX(odemeId), 0) - @od0 FROM Odeme;
 PRINT 'Odemeler: ' + CAST(@cnt AS NVARCHAR(20));
 
--- Temizlik - Temp tablo ile 12 iterasyon
 CREATE TABLE #Sayilar12 (n INT);
 INSERT INTO #Sayilar12 VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12);
 
@@ -364,9 +324,6 @@ DROP TABLE #Sayilar12;
 SELECT @cnt = ISNULL(MAX(temizlikKaydiId), 0) - @tk0 FROM temizlikKaydi;
 PRINT 'Temizlik: ' + CAST(@cnt AS NVARCHAR(20));
 
---------------------------------------------------------------------
--- COMMIT
---------------------------------------------------------------------
 COMMIT TRANSACTION;
 
 PRINT '';
