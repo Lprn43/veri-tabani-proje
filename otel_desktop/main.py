@@ -125,12 +125,22 @@ class HotelDesktopApp(ctk.CTk):
         win.geometry("400x500")
         win.grab_set()
         fields = [("Ad", "ad"), ("Soyad", "soyad"), ("TC (11 hane)", "tc"), ("Telefon", "tel"),
-                  ("E-posta", "eposta"), ("Doğum (YYYY-AA-GG)", "dogum"), ("Kullanıcı Adı", "kadi"), ("Şifre", "sifre")]
+                  ("E-posta", "eposta"), ("Kullanıcı Adı", "kadi"), ("Şifre", "sifre")]
         ents = {}
         for lbl, k in fields:
             e = ctk.CTkEntry(win, placeholder_text=lbl, show="*" if k == "sifre" else "")
             e.pack(fill="x", padx=24, pady=6)
             ents[k] = e
+
+        dt_frame = ctk.CTkFrame(win, fg_color="transparent")
+        dt_frame.pack(fill="x", padx=24, pady=6)
+        ctk.CTkLabel(dt_frame, text="Doğum Tarihi:", width=95, anchor="w").pack(side="left")
+        e_gun = ctk.CTkEntry(dt_frame, placeholder_text="Gün", width=65)
+        e_gun.pack(side="left", padx=(0, 6))
+        e_ay = ctk.CTkEntry(dt_frame, placeholder_text="Ay", width=65)
+        e_ay.pack(side="left", padx=(0, 6))
+        e_yil = ctk.CTkEntry(dt_frame, placeholder_text="Yıl", width=95)
+        e_yil.pack(side="left", fill="x", expand=True)
 
         def submit():
             v = {k: e.get().strip() for k, e in ents.items()}
@@ -143,9 +153,16 @@ class HotelDesktopApp(ctk.CTk):
             if not re.fullmatch(r"[\w\.-]+@[\w\.-]+\.\w+", v["eposta"]):
                 messagebox.showwarning("Hata", "Geçerli e-posta giriniz.", parent=win)
                 return
+            if len(v["sifre"]) < 6:
+                messagebox.showwarning("Hata", "Şifre en az 6 karakter olmalıdır.", parent=win)
+                return
             try:
-                datetime.date.fromisoformat(v["dogum"])
-                self.db.register_guest(v["ad"], v["soyad"], v["tc"], v["tel"], v["eposta"], v["dogum"], v["kadi"], v["sifre"])
+                dogum_dt = datetime.date(int(e_yil.get().strip()), int(e_ay.get().strip()), int(e_gun.get().strip()))
+            except ValueError:
+                messagebox.showwarning("Hata", "Geçerli bir doğum tarihi giriniz (Gün / Ay / Yıl).", parent=win)
+                return
+            try:
+                self.db.register_guest(v["ad"], v["soyad"], v["tc"], v["tel"], v["eposta"], str(dogum_dt), v["kadi"], v["sifre"])
                 messagebox.showinfo("Başarılı", "Kayıt tamamlandı.", parent=win)
                 win.destroy()
             except Exception as exc:
@@ -247,12 +264,75 @@ class HotelDesktopApp(ctk.CTk):
         on_h()
 
         today = datetime.date.today()
-        e_in = ctk.CTkEntry(flt, width=120)
+        e_in = ctk.CTkEntry(flt, width=105)
         e_in.insert(0, str(today))
-        e_in.pack(side="left", padx=6)
-        e_out = ctk.CTkEntry(flt, width=120)
+        e_in.pack(side="left", padx=4)
+        e_out = ctk.CTkEntry(flt, width=105)
         e_out.insert(0, str(today + datetime.timedelta(days=2)))
-        e_out.pack(side="left", padx=6)
+        e_out.pack(side="left", padx=4)
+
+        def open_date_picker():
+            win = ctk.CTkToplevel(self)
+            win.title("Tarih Seç")
+            win.geometry("360x210")
+            win.transient(self)
+            win.grab_set()
+
+            try:
+                d_in = datetime.date.fromisoformat(e_in.get().strip())
+            except ValueError:
+                d_in = today
+            try:
+                d_out = datetime.date.fromisoformat(e_out.get().strip())
+            except ValueError:
+                d_out = today + datetime.timedelta(days=2)
+
+            f1 = ctk.CTkFrame(win, fg_color="transparent")
+            f1.pack(fill="x", padx=20, pady=(18, 8))
+            ctk.CTkLabel(f1, text="Giriş:", width=55, anchor="w").pack(side="left")
+            g1 = ctk.CTkEntry(f1, placeholder_text="Gün", width=60)
+            g1.insert(0, str(d_in.day))
+            g1.pack(side="left", padx=4)
+            a1 = ctk.CTkEntry(f1, placeholder_text="Ay", width=60)
+            a1.insert(0, str(d_in.month))
+            a1.pack(side="left", padx=4)
+            y1 = ctk.CTkEntry(f1, placeholder_text="Yıl", width=85)
+            y1.insert(0, str(d_in.year))
+            y1.pack(side="left", padx=4)
+
+            f2 = ctk.CTkFrame(win, fg_color="transparent")
+            f2.pack(fill="x", padx=20, pady=8)
+            ctk.CTkLabel(f2, text="Çıkış:", width=55, anchor="w").pack(side="left")
+            g2 = ctk.CTkEntry(f2, placeholder_text="Gün", width=60)
+            g2.insert(0, str(d_out.day))
+            g2.pack(side="left", padx=4)
+            a2 = ctk.CTkEntry(f2, placeholder_text="Ay", width=60)
+            a2.insert(0, str(d_out.month))
+            a2.pack(side="left", padx=4)
+            y2 = ctk.CTkEntry(f2, placeholder_text="Yıl", width=85)
+            y2.insert(0, str(d_out.year))
+            y2.pack(side="left", padx=4)
+
+            def apply_dates():
+                try:
+                    nd1 = datetime.date(int(y1.get().strip()), int(a1.get().strip()), int(g1.get().strip()))
+                    nd2 = datetime.date(int(y2.get().strip()), int(a2.get().strip()), int(g2.get().strip()))
+                except ValueError:
+                    messagebox.showwarning("Hata", "Geçerli Gün / Ay / Yıl değerleri giriniz.", parent=win)
+                    return
+                if nd2 <= nd1:
+                    messagebox.showwarning("Hata", "Çıkış tarihi girişten büyük olmalıdır.", parent=win)
+                    return
+                e_in.delete(0, "end")
+                e_in.insert(0, str(nd1))
+                e_out.delete(0, "end")
+                e_out.insert(0, str(nd2))
+                win.destroy()
+                search()
+
+            ctk.CTkButton(win, text="Uygula", command=apply_dates).pack(pady=16)
+
+        ctk.CTkButton(flt, text="Tarih Seç", width=90, fg_color="#3b4252", command=open_date_picker).pack(side="left", padx=4)
 
         tree = ttk.Treeview(self.content)
         tree.pack(fill="both", expand=True, padx=12, pady=6)
@@ -468,17 +548,67 @@ class HotelDesktopApp(ctk.CTk):
         refresh()
 
     def _page_admin_seasons(self):
+        bar = ctk.CTkFrame(self.content)
+        bar.pack(fill="x", padx=12, pady=(10, 4))
+        e_fiyat = ctk.CTkEntry(bar, placeholder_text="Yeni Gecelik Fiyat (TL)", width=180)
+        e_fiyat.pack(side="left", padx=6, pady=6)
         tree = ttk.Treeview(self.content)
         tree.pack(fill="both", expand=True, padx=12, pady=10)
-        fill_table(tree, self.db.get_season_prices(self._scoped_hotel_id()),
-                   ["fiyatId", "otel", "tipAdi", "baslangicTarih", "bitisTarih", "gecelikFiyat"],
-                   ["Fiyat ID", "Otel", "Oda Tipi", "Başlangıç", "Bitiş", "Gecelik Fiyat"])
+
+        def refresh():
+            fill_table(tree, self.db.get_season_prices(self._scoped_hotel_id()),
+                       ["fiyatId", "otel", "tipAdi", "baslangicTarih", "bitisTarih", "gecelikFiyat"],
+                       ["Fiyat ID", "Otel", "Oda Tipi", "Başlangıç", "Bitiş", "Gecelik Fiyat"])
+
+        def update_price():
+            sel = tree.selection()
+            if not sel:
+                messagebox.showwarning("Uyarı", "Lütfen bir sezon fiyatı seçin.")
+                return
+            try:
+                yeni_fiyat = float(e_fiyat.get().strip().replace(",", "."))
+                if yeni_fiyat <= 0:
+                    raise ValueError
+                fiyat_id = int(tree.item(sel[0])["values"][0])
+                self.db.update_season_price(fiyat_id, yeni_fiyat)
+                e_fiyat.delete(0, "end")
+                refresh()
+            except Exception:
+                messagebox.showwarning("Hata", "Geçerli pozitif bir fiyat giriniz.")
+
+        ctk.CTkButton(bar, text="Seçili Fiyatı Güncelle", command=update_price).pack(side="left", padx=6, pady=6)
+        refresh()
 
     def _page_admin_services(self):
+        bar = ctk.CTkFrame(self.content)
+        bar.pack(fill="x", padx=12, pady=(10, 4))
+        e_fiyat = ctk.CTkEntry(bar, placeholder_text="Yeni Hizmet Fiyatı (TL)", width=180)
+        e_fiyat.pack(side="left", padx=6, pady=6)
         tree = ttk.Treeview(self.content)
         tree.pack(fill="both", expand=True, padx=12, pady=10)
-        fill_table(tree, self.db.get_extra_services(self._scoped_hotel_id()), ["hizmetId", "hizmetAdi", "hizmetFiyati", "Otelid"],
-                   ["Hizmet ID", "Hizmet Adı", "Fiyat (TL)", "Otel ID"])
+
+        def refresh():
+            fill_table(tree, self.db.get_extra_services(self._scoped_hotel_id()), ["hizmetId", "hizmetAdi", "hizmetFiyati", "Otelid"],
+                       ["Hizmet ID", "Hizmet Adı", "Fiyat (TL)", "Otel ID"])
+
+        def update_price():
+            sel = tree.selection()
+            if not sel:
+                messagebox.showwarning("Uyarı", "Lütfen bir ek hizmet seçin.")
+                return
+            try:
+                yeni_fiyat = float(e_fiyat.get().strip().replace(",", "."))
+                if yeni_fiyat < 0:
+                    raise ValueError
+                hizmet_id = int(tree.item(sel[0])["values"][0])
+                self.db.update_extra_service_price(hizmet_id, yeni_fiyat)
+                e_fiyat.delete(0, "end")
+                refresh()
+            except Exception:
+                messagebox.showwarning("Hata", "Geçerli bir fiyat giriniz.")
+
+        ctk.CTkButton(bar, text="Seçili Hizmet Fiyatını Güncelle", command=update_price).pack(side="left", padx=6, pady=6)
+        refresh()
 
     def _page_admin_staff(self):
         tree = ttk.Treeview(self.content)

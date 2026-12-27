@@ -231,7 +231,7 @@ class HotelDB:
 
     def cancel_reservation(self, rez_id, misafir_id):
         self.execute(
-            "UPDATE Rezervasyon SET durum = 'Iptal' WHERE rezervasyonId = ? AND misafirId = ? AND durum IN ('Beklemede', 'Onayli')",
+            "UPDATE Rezervasyon SET durum = 'iptal' WHERE rezervasyonId = ? AND misafirId = ? AND LOWER(durum) IN ('beklemede', 'onayli', 'onaylandı')",
             (rez_id, misafir_id),
         )
 
@@ -394,6 +394,9 @@ class HotelDB:
     def add_season_price(self, tip_id, baslangic, bitis, fiyat):
         self.execute("INSERT INTO sezonFiyati (tipId, baslangicTarih, bitisTarih, gecelikFiyat) VALUES (?, ?, ?, ?)", (tip_id, baslangic, bitis, fiyat))
 
+    def update_season_price(self, fiyat_id, yeni_fiyat):
+        self.execute("UPDATE sezonFiyati SET gecelikFiyat = ? WHERE fiyatId = ?", (yeni_fiyat, fiyat_id))
+
     def get_extra_services(self, otel_id=None):
         if otel_id:
             return self.query("SELECT hizmetId, hizmetAdi, hizmetFiyati, Otelid FROM ekHizmet WHERE Otelid = ? ORDER BY hizmetId", (otel_id,))
@@ -401,6 +404,9 @@ class HotelDB:
 
     def add_extra_service(self, otel_id, ad, fiyat):
         self.execute("INSERT INTO ekHizmet (hizmetAdi, Otelid, hizmetFiyati) VALUES (?, ?, ?)", (ad, otel_id, fiyat))
+
+    def update_extra_service_price(self, hizmet_id, yeni_fiyat):
+        self.execute("UPDATE ekHizmet SET hizmetFiyati = ? WHERE hizmetId = ?", (yeni_fiyat, hizmet_id))
 
     def get_staff(self, otel_id=None):
         where = "WHERE p.Otelid = ?" if otel_id else ""
