@@ -22,20 +22,20 @@ DELETE FROM Misafir;
 DELETE FROM Otel;
 DELETE FROM islemLog;
 
-DBCC CHECKIDENT ('islemLog', RESEED, 0);
-DBCC CHECKIDENT ('temizlikKaydi', RESEED, 0);
-DBCC CHECKIDENT ('Odeme', RESEED, 0);
-DBCC CHECKIDENT ('KonaklamaHizmeti', RESEED, 0);
-DBCC CHECKIDENT ('Konaklama', RESEED, 0);
-DBCC CHECKIDENT ('Rezervasyon', RESEED, 0);
-DBCC CHECKIDENT ('kullanici', RESEED, 0);
-DBCC CHECKIDENT ('ekHizmet', RESEED, 0);
-DBCC CHECKIDENT ('sezonFiyati', RESEED, 0);
-DBCC CHECKIDENT ('oda', RESEED, 0);
-DBCC CHECKIDENT ('odaTipi', RESEED, 0);
-DBCC CHECKIDENT ('Personel', RESEED, 0);
-DBCC CHECKIDENT ('Misafir', RESEED, 0);
-DBCC CHECKIDENT ('Otel', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.islemLog') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.islemLog', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.temizlikKaydi') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.temizlikKaydi', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.Odeme') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.Odeme', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.KonaklamaHizmeti') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.KonaklamaHizmeti', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.Konaklama') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.Konaklama', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.Rezervasyon') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.Rezervasyon', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.kullanici') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.kullanici', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.ekHizmet') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.ekHizmet', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.sezonFiyati') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.sezonFiyati', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.oda') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.oda', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.odaTipi') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.odaTipi', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.Personel') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.Personel', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.Misafir') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.Misafir', RESEED, 0);
+IF EXISTS (SELECT 1 FROM sys.identity_columns WHERE object_id = OBJECT_ID('dbo.Otel') AND last_value IS NOT NULL) DBCC CHECKIDENT ('dbo.Otel', RESEED, 0);
 
 INSERT INTO Otel (sehir, ad, yildizMiktari) VALUES
 (N'Ankara',   N'Ankara Palace Hotel',    5),
@@ -55,12 +55,14 @@ CROSS JOIN (VALUES
     (N'Suit',     4, N'Jakuzili panoramik suit',     5800.00)
 ) v(tipAdi, kapasite, aciklama, fiyat);
 
-INSERT INTO sezonFiyati (tipId, baslangicTarih, bitisTarih, gecelikFiyat)
-SELECT tipId, '2026-12-01', '2027-01-15', CAST(temelFiyat * 1.25 AS DECIMAL(10,2)) FROM odaTipi
+INSERT INTO sezonFiyati (tipId, sezonAdi, baslangicTarih, bitisTarih, gecelikFiyat)
+SELECT tipId, N'Kış Sezonu',      '2026-12-01', '2027-02-28', CAST(temelFiyat * 1.15 AS DECIMAL(10,2)) FROM odaTipi
 UNION ALL
-SELECT tipId, '2027-04-01', '2027-06-15', CAST(temelFiyat * 1.15 AS DECIMAL(10,2)) FROM odaTipi
+SELECT tipId, N'İlkbahar Sezonu', '2027-03-01', '2027-05-31', CAST(temelFiyat * 1.00 AS DECIMAL(10,2)) FROM odaTipi
 UNION ALL
-SELECT tipId, '2027-06-16', '2027-09-15', CAST(temelFiyat * 1.50 AS DECIMAL(10,2)) FROM odaTipi;
+SELECT tipId, N'Yaz Sezonu',      '2027-06-01', '2027-08-31', CAST(temelFiyat * 1.50 AS DECIMAL(10,2)) FROM odaTipi
+UNION ALL
+SELECT tipId, N'Sonbahar Sezonu', '2027-09-01', '2027-11-30', CAST(temelFiyat * 1.25 AS DECIMAL(10,2)) FROM odaTipi;
 
 ;WITH Nums AS (
     SELECT 1 AS n
@@ -107,14 +109,14 @@ SELECT
     CASE p.gorev
         WHEN 'yonetici'   THEN 'yonetici' + CAST(p.Otelid AS VARCHAR(5))
         WHEN 'resepsiyon' THEN 'resepsiyon' + CAST(p.personelId AS VARCHAR(5))
-        WHEN 'temizlik'   THEN 'temizlik' + CAST(p.personelId AS VARCHAR(5))
-        ELSE 'teknik' + CAST(p.personelId AS VARCHAR(5))
+        ELSE 'temizlik' + CAST(p.personelId AS VARCHAR(5))
     END,
     '1234',
     p.gorev,
     NULL,
     p.personelId
-FROM Personel p;
+FROM Personel p
+WHERE p.gorev IN ('yonetici', 'resepsiyon', 'temizlik');
 
 ;WITH GNums AS (
     SELECT 1 AS n
@@ -249,15 +251,10 @@ INSERT INTO temizlikKaydi (PersonelId, odaId, tarih, durum)
 SELECT
     (SELECT TOP 1 p.personelId FROM Personel p WHERE p.Otelid = o.Otelid AND p.gorev = 'temizlik' ORDER BY (p.personelId + o.odaId) % 8),
     o.odaId,
-    '2026-12-28',
-    'Devam Ediyor'
+    '2026-12-26',
+    'bakimda'
 FROM oda o
-WHERE o.durum = 'temizlikte';
-
-INSERT INTO islemLog (tabloAdi, kayitId, islemTarihi)
-SELECT TOP 50 'Rezervasyon', rezervasyonId, '2026-12-24'
-FROM Rezervasyon
-ORDER BY rezervasyonId;
+WHERE o.durum = 'bakimda';
 
 UPDATE dbo.oda
 SET durum = CASE

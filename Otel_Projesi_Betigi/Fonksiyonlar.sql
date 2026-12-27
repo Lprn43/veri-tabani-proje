@@ -88,3 +88,21 @@ BEGIN
     RETURN 0;
 END;
 GO
+
+CREATE OR ALTER FUNCTION dbo.fn_aktif_personel_otel_id ()
+RETURNS INT
+AS
+BEGIN
+    DECLARE @kulId INT = TRY_CAST(SESSION_CONTEXT(N'kullanici_id') AS INT);
+    IF @kulId IS NULL
+        RETURN NULL;
+
+    DECLARE @otelId INT;
+    SELECT @otelId = p.Otelid
+    FROM dbo.kullanici k
+    INNER JOIN dbo.Personel p ON p.personelId = k.personelId
+    WHERE k.kulId = @kulId;
+
+    RETURN @otelId;
+END;
+GO

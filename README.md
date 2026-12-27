@@ -21,14 +21,53 @@
   - `BugunGirenlerVeCikanlar`, `OdaDurumVeSonTemizlik`
   - `misafir_rol`, `resepsiyon_rol`, `yonetici_rol` ile SQL Server RBAC yetkilendirmesi
 
+## Proje Yapısı
+```text
+├── Otel Projesi Betiği/
+│   ├── OtelTablolar.sql
+│   ├── Fonksiyonlar.sql
+│   ├── logTriggerları.sql
+│   ├── StoredProcedures.sql
+│   ├── Transaction.sql
+│   ├── VıewOlustur.sql
+│   ├── IndexOlustur.sql
+│   ├── RollerVeYetkiler.sql
+│   ├── tests_and_demo.sql
+│   ├── BuyukVerisetiUret.sql
+│   ├── BuyukVerisetiniIptalEt.sql
+│   └── Index_Karsilastirma/
+│       ├── İndexli.txt
+│       └── İndexsiz.txt
+├── Masaustu_Uygulamasi/
+│   ├── main.py
+│   ├── database.py
+│   ├── seed_test_data.sql
+│   └── reset_all_data.sql
+├── OtelERDiyagramı.png
+└── README.md
+```
+
 ## Kurulum Sırası (SSMS / Azure Data Studio)
 1. `Otel Projesi Betiği/OtelTablolar.sql`
 2. `Otel Projesi Betiği/Fonksiyonlar.sql`
-3. `logTriggerları.sql`
-4. `StoredProcedures.sql`
-5. `Transaction.sql`
-6. `VıewOlustur.sql`
-7. `IndexOlustur.sql`
+3. `Otel Projesi Betiği/logTriggerları.sql`
+4. `Otel Projesi Betiği/StoredProcedures.sql`
+5. `Otel Projesi Betiği/Transaction.sql`
+6. `Otel Projesi Betiği/VıewOlustur.sql`
+7. `Otel Projesi Betiği/IndexOlustur.sql`
 8. `Otel Projesi Betiği/RollerVeYetkiler.sql`
-9. `OtelOrnekVeri.sql` *(veya büyük veri testi için `BuyukVerisetiUret.sql`)*
-10. `tests_and_demo.sql` *(otomatik `ROLLBACK` içinde tüm kuralları doğrular)*
+9. `Masaustu_Uygulamasi/seed_test_data.sql` *(örnek test verileri; büyük veri / indeks testi için `Otel Projesi Betiği/BuyukVerisetiUret.sql`)*
+10. `Otel Projesi Betiği/tests_and_demo.sql` *(otomatik `ROLLBACK` içinde tüm kuralları doğrular)*
+
+> Tüm tabloları temizleyip sıfırlamak için `Masaustu_Uygulamasi/reset_all_data.sql` betiği kullanılabilir. İndeksli ve indekssiz sorgu performans çıktıları `Otel Projesi Betiği/Index_Karsilastirma/` klasöründe yer almaktadır.
+
+## Masaüstü Uygulamasını Çalıştırma
+Gerekli Python paketlerini kurun:
+```bash
+pip install customtkinter pyodbc
+```
+
+Uygulamayı başlatın:
+```bash
+python Masaustu_Uygulamasi/main.py
+```

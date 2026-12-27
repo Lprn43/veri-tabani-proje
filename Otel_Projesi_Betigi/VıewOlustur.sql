@@ -28,6 +28,7 @@ INNER JOIN dbo.oda o ON o.odaId = r.odaId
 INNER JOIN dbo.Otel ot ON ot.Otelid = o.Otelid
 LEFT JOIN dbo.Konaklama k ON k.rezervasyonId = r.rezervasyonId
 WHERE r.durum <> 'iptal'
+  AND (dbo.fn_aktif_personel_otel_id() IS NULL OR ot.Otelid = dbo.fn_aktif_personel_otel_id())
   AND (
       r.girisTarihi = CAST(GETDATE() AS DATE)
       OR r.cikisTarihi = CAST(GETDATE() AS DATE)
@@ -69,5 +70,6 @@ OUTER APPLY (
     WHERE r.odaId = o.odaId
       AND k.gercekCikisTarihi IS NULL
     ORDER BY k.gercekGirisTarihi DESC
-) aktifKonaklama;
+) aktifKonaklama
+WHERE (dbo.fn_aktif_personel_otel_id() IS NULL OR ot.Otelid = dbo.fn_aktif_personel_otel_id());
 GO
